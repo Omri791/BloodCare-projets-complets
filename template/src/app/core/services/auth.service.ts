@@ -1,79 +1,123 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
 import Keycloak from 'keycloak-js';
 import { User, UserRole } from '../../shared/models/user.model';
 import { APP_CONFIG } from '../config/app-config';
 
-/** Rôles realm Keycloak -> rôles utilisés par le front (ordre = priorité). */
-const ROLE_MAP: [string, UserRole][] = [
-  ['ADMIN', 'ADMIN'],
-  ['HOPITAL', 'HOSPITAL'],
-  ['CENTRE_DON', 'CENTER'],
-  ['DONNEUR', 'DONOR']
-];
+/** Profil applicatif provenant de Supabase via GET /api/me. */
+interface MeProfile {
+  id: number;
+  nom: string;
+  email: string;
+  role: 'ADMIN' | 'HOPITAL' | 'CENTRE_DON' | 'DONNEUR';
+}
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
-  private keycloak = new Keycloak(APP_CONFIG.keycloak);
+  private readonly http = inject(HttpClient);
+  private readonly keycloak = new Keycloak(APP_CONFIG.keycloak);
+  private profile: MeProfile | null = null;
+  private profileLoading: Promise<MeProfile | null> | null = null;
 
-  /** Appelé au démarrage de l'application (voir app.config.ts). */
-  async init(): Promise<void> {
-    try {
-      await this.keycloak.init({
-        onLoad: 'check-sso',                       // reconnecte sans forcer le login sur les pages publiques
-        pkceMethod: 'S256',
-        silentCheckSsoRedirectUri: `${window.location.origin}/silent-check-sso.html`
-      });
-    } catch (e) {
-      // Keycloak injoignable : les pages publiques restent accessibles
-      console.error('Keycloak init error', e);
+  /** Keycloak authentifie; le profil et le rôle sont ensuite lus dans la base via Spring. */
+  
+async init(): Promise<void> {
+  try {
+    await this.keycloak.init({
+      onLoad: 'check-sso',
+      pkceMethod: 'S256',
+      silentCheckSsoRedirectUri:
+        `${window.location.origin}/silent-check-sso.html`
+    });
+
+    // Diagnostic du token Keycloak
+    console.log('===== KEYCLOAK ANGULAR DEBUG =====');
+    console.log('Authenticated:', this.keycloak.authenticated);
+    console.log('Access token sub:', this.keycloak.tokenParsed?.sub);
+    console.log('Access token email:', this.keycloak.tokenParsed?.['email']);
+    console.log(
+      'Access token claims:',
+      Object.keys(this.keycloak.tokenParsed || {})
+    );
+    console.log('==================================');
+
+    if (this.isLoggedIn()) {
+      await this.loadProfile();
     }
+
+  } catch (e) {
+    console.error('Initialisation authentification impossible', e);
   }
+}
+
 
   isLoggedIn(): boolean { return this.keycloak.authenticated === true; }
 
-  /** Redirige vers la page de connexion Keycloak, puis revient sur `path`. */
   login(path = '/dashboard'): Promise<void> {
-    return this.keycloak.login({ redirectUri: window.location.origin + path });
+  return this.keycloak.login({
+    redirectUri: window.location.origin + path,
+    scope: 'openid profile email'
+  });
+}
+
+  async logout(): Promise<void> {
+    this.profile = null;
+    await this.keycloak.logout({ redirectUri: window.location.origin });
   }
 
-  logout(): Promise<void> {
-    return this.keycloak.logout({ redirectUri: window.location.origin });
-  }
-
-  /** Token valide (rafraîchi s'il expire dans moins de 30 s). */
   async getToken(): Promise<string | undefined> {
     if (!this.isLoggedIn()) return undefined;
     try {
       await this.keycloak.updateToken(30);
+      return this.keycloak.token;
     } catch {
       await this.login(window.location.pathname);
       return undefined;
     }
-    return this.keycloak.token;
   }
 
-  /** Page d'inscription Keycloak (compte sans rôle applicatif = Donneur). */
   register(path = '/dashboard'): Promise<void> {
     return this.keycloak.register({ redirectUri: window.location.origin + path });
   }
 
-  /** Rôle applicatif ; un compte connecté sans rôle (inscription libre) est un Donneur. */
+  /** Recharge le profil pour appliquer immédiatement les changements de rôle effectués en base. */
+  async loadProfile(force = false): Promise<MeProfile | null> {
+    if (!this.isLoggedIn()) { this.profile = null; return null; }
+    if (this.profile && !force) return this.profile;
+    if (this.profileLoading) return this.profileLoading;
+
+    this.profileLoading = (async () => {
+      try {
+        this.profile = await firstValueFrom(this.http.get<MeProfile>(`${APP_CONFIG.apiUrl}/me`));
+        return this.profile;
+      } catch (error) {
+        console.error('Impossible de charger le profil depuis la base', error);
+        this.profile = null;
+        return null;
+      } finally {
+        this.profileLoading = null;
+      }
+    })();
+    return this.profileLoading;
+  }
+
+  /** Rôle issu exclusivement du champ role renvoyé par /api/me (base Supabase). */
   role(): UserRole | null {
-    if (!this.isLoggedIn()) return null;
-    const roles: string[] = this.keycloak.tokenParsed?.realm_access?.roles ?? [];
-    return ROLE_MAP.find(([kc]) => roles.includes(kc))?.[1] ?? 'DONOR';
+    switch (this.profile?.role) {
+      case 'ADMIN': return 'ADMIN';
+      case 'HOPITAL': return 'HOSPITAL';
+      case 'CENTRE_DON': return 'CENTER';
+      case 'DONNEUR': return 'DONOR';
+      default: return null;
+    }
   }
 
   user(): User | null {
-    const t = this.keycloak.tokenParsed;
+    const p = this.profile;
     const role = this.role();
-    if (!t || !role) return null;
-    return {
-      firstName: t['given_name'] ?? t['preferred_username'] ?? '',
-      lastName: t['family_name'] ?? '',
-      email: t['email'] ?? '',
-      role
-    };
+    if (!p || !role) return null;
+    return { id: p.id, firstName: p.nom ?? '', lastName: '', email: p.email, role };
   }
 
   dashboardLink(): string {

@@ -1,6 +1,6 @@
 <div class="page-title">
   <div><h1>Administration</h1><p>Gestion globale de la plateforme.</p></div>
-  <a class="btn btn-primary" routerLink="/dashboard/admin/hopitaux" [queryParams]="{ nouveau: 1 }">+ Nouvel hôpital</a>
+  <a class="btn btn-primary" routerLink="/dashboard/admin/utilisateurs" [queryParams]="{ nouveau: 1 }">+ Ajouter un compte</a>
 </div>
 
 <div class="grid grid-4">
@@ -11,7 +11,7 @@
 </div>
 
 <div class="section grid grid-3">
-  <div class="card"><h3>Utilisateurs</h3><p>Consulter et supprimer les comptes.</p><a class="btn btn-secondary" routerLink="/dashboard/admin/utilisateurs">Gérer</a></div>
-  <div class="card"><h3>Hôpitaux</h3><p>Gérer les établissements partenaires.</p><a class="btn btn-secondary" routerLink="/dashboard/admin/hopitaux">Gérer</a></div>
-  <div class="card"><h3>Centres</h3><p>Consulter les centres de collecte.</p><a class="btn btn-secondary" routerLink="/dashboard/admin/centres">Gérer</a></div>
+  <div class="card"><h3>Utilisateurs</h3><p>Créer, modifier et supprimer les comptes donneurs, hôpitaux, centres et administrateurs.</p><a class="btn btn-secondary" routerLink="/dashboard/admin/utilisateurs">Gérer les comptes</a></div>
+  <div class="card"><h3>Hôpitaux</h3><p>Consulter les établissements partenaires.</p><a class="btn btn-secondary" routerLink="/dashboard/admin/hopitaux">Consulter</a></div>
+  <div class="card"><h3>Centres</h3><p>Consulter les centres de collecte.</p><a class="btn btn-secondary" routerLink="/dashboard/admin/centres">Consulter</a></div>
 </div>

@@ -1,16 +1,22 @@
 import { Component, OnInit } from '@angular/core';
+import { CommonModule } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
 
-/** La saisie email / mot de passe est faite sur la page Keycloak : cette page y redirige. */
-@Component({standalone:true,imports:[RouterLink],templateUrl:'./login.component.html',styleUrl:'./login.component.css'})
+@Component({standalone:true,imports:[CommonModule, RouterLink],templateUrl:'./login.component.html',styleUrl:'./login.component.css'})
 export class LoginComponent implements OnInit {
-  constructor(private auth:AuthService,private router:Router){}
+  error = '';
+  constructor(public auth:AuthService, private router:Router) {}
 
-  ngOnInit(){
-    if(this.auth.isLoggedIn()) this.router.navigateByUrl(this.auth.dashboardLink());
-    else this.login();
+  async ngOnInit() {
+    if (this.auth.isLoggedIn()) {
+      const profile = await this.auth.loadProfile(true);
+      if (profile) await this.router.navigateByUrl(this.auth.dashboardLink());
+      else this.error = 'Connexion Keycloak réussie, mais profil introuvable dans la base ou API indisponible.';
+    } else {
+      this.login();
+    }
   }
 
-  login(){ this.auth.login('/dashboard'); }
+  login() { void this.auth.login('/dashboard'); }
 }

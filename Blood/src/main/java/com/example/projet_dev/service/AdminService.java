@@ -17,6 +17,7 @@ public class AdminService {
 
     private final AdminRepository repository;
     private final UtilisateurRepository utilisateurRepository;
+    private final KeycloakIdentityService keycloak;
 
     public List<Admin> findAll() {
         return repository.findAll();
@@ -32,18 +33,26 @@ public class AdminService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email déjà utilisé");
         }
         admin.setId(null);
+        String keycloakId = keycloak.createAccount(admin.getEmail(), admin.getNom(), admin.getMotDePasse(), "ADMIN");
+        admin.setKeycloakId(keycloakId);
+        admin.replacePasswordWithPlaceholder();
         return repository.save(admin);
     }
 
     public Admin update(Long id, Admin data) {
         Admin admin = findById(id);
+        String ancienEmail = admin.getEmail();
         admin.setNom(data.getNom());
         admin.setEmail(data.getEmail());
-        if (data.getMotDePasse() != null) admin.setMotDePasse(data.getMotDePasse());
+        String keycloakId = keycloak.updateAccount(admin.getKeycloakId(), ancienEmail, admin.getEmail(), admin.getNom(), data.getMotDePasse(), "ADMIN");
+        admin.setKeycloakId(keycloakId);
+        admin.replacePasswordWithPlaceholder();
         return repository.save(admin);
     }
 
     public void delete(Long id) {
-        repository.delete(findById(id));
+        Admin current = findById(id);
+        keycloak.deleteAccount(current.getKeycloakId(), current.getEmail());
+        repository.delete(current);
     }
 }

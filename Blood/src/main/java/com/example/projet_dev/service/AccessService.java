@@ -1,9 +1,6 @@
 package com.example.projet_dev.service;
 
-import com.example.projet_dev.entity.Admin;
-import com.example.projet_dev.entity.CentreDeDon;
 import com.example.projet_dev.entity.Donneur;
-import com.example.projet_dev.entity.Hopital;
 import com.example.projet_dev.entity.Utilisateur;
 import com.example.projet_dev.repository.UtilisateurRepository;
 import lombok.RequiredArgsConstructor;
@@ -15,71 +12,82 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.Collection;
-import java.util.Map;
-
-/**
- * Fait le lien entre le compte Keycloak (JWT) et la table "utilisateur" (clé : email).
- * Utilisé aussi dans les expressions @PreAuthorize("@access.selfOrAdmin(#id)").
- */
 @Service("access")
 @RequiredArgsConstructor
 public class AccessService {
-
     private final UtilisateurRepository repository;
 
-    /** Utilisateur de la base correspondant au token courant (créé au 1er login si absent). */
+    /** Le profil et son rôle viennent de Supabase. Un compte Keycloak nouvellement inscrit devient DONNEUR. */
+
     public Utilisateur currentUser() {
         Jwt jwt = currentJwt();
+
+        String subject = jwt.getSubject();
         String email = jwt.getClaimAsString("email");
+
+        // Diagnostic Keycloak
+        System.out.println("===== KEYCLOAK DEBUG =====");
+        System.out.println("SUB: " + subject);
+        System.out.println("EMAIL: " + email);
+        System.out.println("CLAIMS: " + jwt.getClaims().keySet());
+        System.out.println("==========================");
+
+        if (subject == null || subject.isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Le token Keycloak ne contient pas sub"
+            );
+        }
+
         if (email == null || email.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Le token ne contient pas d'email");
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Le token Keycloak ne contient pas email"
+            );
         }
-        return repository.findByEmailIgnoreCase(email).orElseGet(() -> provision(jwt, email));
+
+        return repository.findByKeycloakId(subject).orElseGet(() -> {
+            Utilisateur existing =
+                    repository.findByEmailIgnoreCase(email).orElse(null);
+
+            if (existing != null) {
+                if (existing.getKeycloakId() != null
+                        && !existing.getKeycloakId().equals(subject)) {
+                    throw new ResponseStatusException(
+                            HttpStatus.FORBIDDEN,
+                            "Ce compte base de données est déjà lié à une autre identité Keycloak"
+                    );
+                }
+
+                existing.setKeycloakId(subject);
+                return repository.save(existing);
+            }
+
+            Donneur donor = new Donneur();
+            donor.setKeycloakId(subject);
+            donor.setEmail(email);
+            donor.setNom(displayName(jwt, email));
+
+            try {
+                return repository.save(donor);
+            } catch (DataIntegrityViolationException ex) {
+                return repository.findByKeycloakId(subject)
+                        .or(() -> repository.findByEmailIgnoreCase(email))
+                        .orElseThrow(() -> ex);
+            }
+        });
     }
 
-    /** true si l'appelant est ADMIN, ou si {@code id} est son propre identifiant. */
+
     public boolean selfOrAdmin(Long id) {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        boolean admin = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        return admin || currentUser().getId().equals(id);
-    }
-
-    // ------------------------------------------------------------------
-
-    /** Premier login d'un compte Keycloak sans fiche en base : on crée la fiche selon son rôle. */
-    private Utilisateur provision(Jwt jwt, String email) {
-        Collection<?> roles = roles(jwt);
-        Utilisateur u;
-        if (roles.contains("ADMIN")) {
-            u = new Admin();
-        } else if (roles.contains("HOPITAL")) {
-            u = new Hopital();
-        } else if (roles.contains("CENTRE_DON")) {
-            u = new CentreDeDon();
-        } else {
-            u = new Donneur();   // DONNEUR, ou compte sans rôle applicatif (inscription libre)
-        }
-        u.setEmail(email);
-        u.setNom(displayName(jwt, email));
-        try {
-            return repository.save(u);
-        } catch (DataIntegrityViolationException e) {
-            // deux requêtes simultanées au 1er login : l'autre a déjà créé la fiche
-            return repository.findByEmailIgnoreCase(email).orElseThrow(() -> e);
-        }
+        Utilisateur current = currentUser();
+        return "ADMIN".equals(current.getRole()) || current.getId().equals(id);
     }
 
     private static String displayName(Jwt jwt, String email) {
         String name = jwt.getClaimAsString("name");
-        if (name != null && !name.isBlank()) return name;
-        return email.substring(0, email.indexOf('@') > 0 ? email.indexOf('@') : email.length());
-    }
-
-    private static Collection<?> roles(Jwt jwt) {
-        Map<String, Object> realmAccess = jwt.getClaim("realm_access");
-        if (realmAccess != null && realmAccess.get("roles") instanceof Collection<?> r) return r;
-        return java.util.List.of();
+        if (name == null || name.isBlank()) name = jwt.getClaimAsString("preferred_username");
+        return name == null || name.isBlank() ? email.substring(0, email.indexOf('@') > 0 ? email.indexOf('@') : email.length()) : name;
     }
 
     private static Jwt currentJwt() {

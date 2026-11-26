@@ -31,6 +31,11 @@ public class Utilisateur {
     @Column(nullable = false, unique = true)
     private String email;
 
+    /** Identifiant stable du compte correspondant dans Keycloak. */
+    @com.fasterxml.jackson.annotation.JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    @Column(name = "keycloak_id", unique = true)
+    private String keycloakId;
+
     // never sent back to Angular
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     @Column(nullable = false)
@@ -41,6 +46,10 @@ public class Utilisateur {
     private List<Notification> notifications = new ArrayList<>();
 
     /** L'authentification est faite par Keycloak : la colonne est conservée mais n'est plus utilisée. */
+    public void replacePasswordWithPlaceholder() {
+        this.motDePasse = "KEYCLOAK-" + UUID.randomUUID();
+    }
+
     @PrePersist
     void ensurePasswordPlaceholder() {
         if (motDePasse == null || motDePasse.isBlank()) {

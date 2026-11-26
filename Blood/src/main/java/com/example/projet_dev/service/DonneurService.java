@@ -21,6 +21,7 @@ public class DonneurService {
 
     private final DonneurRepository repository;
     private final UtilisateurRepository utilisateurRepository;
+    private final KeycloakIdentityService keycloak;
 
     public List<Donneur> findAll() {
         return repository.findAll();
@@ -48,6 +49,9 @@ public class DonneurService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email déjà utilisé");
         }
         donneur.setId(null);
+        String keycloakId = keycloak.createAccount(donneur.getEmail(), donneur.getNom(), donneur.getMotDePasse(), "DONNEUR");
+        donneur.setKeycloakId(keycloakId);
+        donneur.replacePasswordWithPlaceholder();
         if (donneur.getDisponibilite() == null) donneur.setDisponibilite(true);
         if (donneur.getTotalDons() == null) donneur.setTotalDons(0);
         return repository.save(donneur);
@@ -55,9 +59,9 @@ public class DonneurService {
 
     public Donneur update(Long id, Donneur data) {
         Donneur d = findById(id);
+        String ancienEmail = d.getEmail();
         d.setNom(data.getNom());
         d.setEmail(data.getEmail());
-        if (data.getMotDePasse() != null) d.setMotDePasse(data.getMotDePasse());
         d.setDateNaissance(data.getDateNaissance());
         d.setSexe(data.getSexe());
         d.setGroupeSanguin(data.getGroupeSanguin());
@@ -68,11 +72,16 @@ public class DonneurService {
         d.setPoids(data.getPoids());
         d.setHemoglobine(data.getHemoglobine());
         if (data.getDisponibilite() != null) d.setDisponibilite(data.getDisponibilite());
+        String keycloakId = keycloak.updateAccount(d.getKeycloakId(), ancienEmail, d.getEmail(), d.getNom(), data.getMotDePasse(), "DONNEUR");
+        d.setKeycloakId(keycloakId);
+        d.replacePasswordWithPlaceholder();
         return repository.save(d);
     }
 
     public void delete(Long id) {
-        repository.delete(findById(id));
+        Donneur current = findById(id);
+        keycloak.deleteAccount(current.getKeycloakId(), current.getEmail());
+        repository.delete(current);
     }
 
     /** Le donneur complète son propre profil (email et compteurs de dons non modifiables). */

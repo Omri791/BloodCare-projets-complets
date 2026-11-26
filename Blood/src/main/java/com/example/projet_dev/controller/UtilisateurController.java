@@ -8,7 +8,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/utilisateurs")
@@ -33,9 +32,5 @@ public class UtilisateurController {
         return ResponseEntity.noContent().build();
     }
 
-    /** body: {"email": "...", "motDePasse": "..."} */
-    @PostMapping("/login")
-    public Utilisateur login(@RequestBody Map<String, String> body) {
-        return service.authentifier(body.get("email"), body.get("motDePasse"));
-    }
+
 }

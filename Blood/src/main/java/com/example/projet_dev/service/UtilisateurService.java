@@ -15,6 +15,7 @@ import java.util.List;
 public class UtilisateurService {
 
     private final UtilisateurRepository repository;
+    private final KeycloakIdentityService keycloak;
 
     public List<Utilisateur> findAll() {
         return repository.findAll();
@@ -26,13 +27,9 @@ public class UtilisateurService {
     }
 
     public void delete(Long id) {
-        repository.delete(findById(id));
+        Utilisateur user = findById(id);
+        keycloak.deleteAccount(user.getKeycloakId(), user.getEmail());
+        repository.delete(user);
     }
 
-    /** +authentifier() — TODO: replace plain comparison by BCrypt (Spring Security) */
-    public Utilisateur authentifier(String email, String motDePasse) {
-        return repository.findByEmail(email)
-                .filter(u -> u.getMotDePasse().equals(motDePasse))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Email ou mot de passe incorrect"));
-    }
 }

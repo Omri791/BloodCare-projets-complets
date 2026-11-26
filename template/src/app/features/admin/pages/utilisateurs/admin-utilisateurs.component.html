@@ -1,6 +1,45 @@
 <div class="page-title">
-  <div><h1>Utilisateurs</h1><p>{{store.users.length}} compte(s) sur la plateforme.</p></div>
+  <div><h1>Gérer les utilisateurs</h1><p>{{store.users.length}} compte(s) : donneurs, hôpitaux et centres.</p></div>
+  <button class="btn btn-primary" type="button" (click)="ouvrirCreation()">+ Ajouter</button>
 </div>
+
+@if (showForm) {
+  <div class="card" style="margin-bottom:28px">
+    <h2>{{editing ? 'Modifier le compte' : 'Créer un compte'}}</h2>
+    <form class="form-grid" (ngSubmit)="enregistrer()">
+      <div class="form-group full">
+        <label>Type de compte</label>
+        <select [(ngModel)]="form.role" name="role" [disabled]="!!editing" required>
+          <option value="DONNEUR">Donneur</option>
+          <option value="HOPITAL">Hôpital</option>
+          <option value="CENTRE_DON">Centre de don</option>
+          <option value="ADMIN">Administrateur</option>
+        </select>
+        @if (editing) { <small>Le rôle ne peut pas être changé pendant la modification.</small> }
+      </div>
+      <div class="form-group">
+        <label>Nom</label>
+        <input [(ngModel)]="form.nom" name="nom" required maxlength="150" placeholder="Nom complet ou nom de l'établissement">
+      </div>
+      <div class="form-group">
+        <label>Email</label>
+        <input type="email" [(ngModel)]="form.email" name="email" required>
+      </div>
+      <div class="form-group full">
+        <label>Mot de passe {{editing ? '(laisser vide pour ne pas le changer)' : ''}}</label>
+        <input type="password" [(ngModel)]="form.password" name="password" [required]="!editing" [placeholder]="editing ? 'Nouveau mot de passe (facultatif)' : 'Mot de passe initial'">
+      </div>
+      <div class="form-group full">
+        <div class="actions">
+          <button class="btn btn-primary" type="submit" [disabled]="store.saving || !form.nom.trim() || !form.email.trim() || (!editing && !form.password?.trim())">
+            {{store.saving ? 'Enregistrement…' : (editing ? 'Enregistrer les modifications' : 'Créer le compte')}}
+          </button>
+          <button class="btn btn-secondary" type="button" (click)="fermerForm()">Annuler</button>
+        </div>
+      </div>
+    </form>
+  </div>
+}
 
 <div class="card table-wrap">
   <div class="section-head">
@@ -15,14 +54,19 @@
   @else if (filtered.length === 0) { <p class="muted">Aucun utilisateur.</p> }
   @else {
     <table>
-      <thead><tr><th>Nom</th><th>Email</th><th>Rôle</th><th>Action</th></tr></thead>
+      <thead><tr><th>Nom</th><th>Email</th><th>Rôle</th><th>Actions</th></tr></thead>
       <tbody>
         @for (u of filtered; track u.id) {
           <tr>
             <td>{{u.nom}}</td>
             <td>{{u.email}}</td>
             <td><span class="badge badge-success">{{roleLabel(u.role)}}</span></td>
-            <td><button class="btn btn-secondary btn-sm" [disabled]="store.saving" (click)="supprimer(u)">Supprimer</button></td>
+            <td>
+              <div class="actions">
+                <button class="btn btn-secondary btn-sm" type="button" (click)="modifier(u)">Modifier</button>
+                <button class="btn btn-secondary btn-sm" type="button" [disabled]="store.saving" (click)="supprimer(u)">Supprimer</button>
+              </div>
+            </td>
           </tr>
         }
       </tbody>

@@ -12,22 +12,22 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import com.example.projet_dev.repository.UtilisateurRepository;
+import com.example.projet_dev.entity.Utilisateur;
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Le backend est un "resource server" : il ne gère aucun mot de passe,
  * il valide uniquement le JWT émis par Keycloak.
  *
- * Rôles Keycloak (realm roles) : ADMIN, HOPITAL, CENTRE_DON, DONNEUR
- * Un compte authentifié sans aucun de ces rôles (ex: inscription libre) est traité comme DONNEUR.
+ * Keycloak valide uniquement le JWT. Les rôles applicatifs sont chargés depuis la base via le claim sub/email.
  *
  * >>> POUR LES COLLÈGUES (Centre de don / Donneur) : pour ouvrir un endpoint à votre acteur,
  * >>> ajoutez une ligne dans la section "ACCÈS PAR ACTEUR" ci-dessous, AVANT la règle
@@ -39,7 +39,10 @@ import java.util.Map;
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
+@RequiredArgsConstructor
 public class SecurityConfig {
+
+    private final UtilisateurRepository utilisateurRepository;
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -112,21 +115,22 @@ public class SecurityConfig {
         return source;
     }
 
-    private static final List<String> APP_ROLES = List.of("ADMIN", "HOPITAL", "CENTRE_DON", "DONNEUR");
-
-    /** Transforme realm_access.roles du token Keycloak en ROLE_xxx Spring Security. */
+    /** Les autorités Spring sont calculées depuis le rôle stocké en base, jamais depuis realm_access. */
     private JwtAuthenticationConverter keycloakJwtConverter() {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
-            Map<String, Object> realmAccess = jwt.getClaim("realm_access");
-            Collection<?> roles = (realmAccess != null && realmAccess.get("roles") instanceof Collection<?> r)
-                    ? r : List.of();
-            List<GrantedAuthority> authorities = new java.util.ArrayList<>();
-            roles.forEach(r -> authorities.add(new SimpleGrantedAuthority("ROLE_" + r)));
-            // aucun rôle applicatif (ex: inscription libre) -> DONNEUR
-            if (roles.stream().noneMatch(r -> APP_ROLES.contains(String.valueOf(r)))) {
-                authorities.add(new SimpleGrantedAuthority("ROLE_DONNEUR"));
+            String subject = jwt.getSubject();
+            String email = jwt.getClaimAsString("email");
+            Utilisateur user = subject == null ? null : utilisateurRepository.findByKeycloakId(subject).orElse(null);
+            if (user == null && email != null) {
+                user = utilisateurRepository.findByEmailIgnoreCase(email).orElse(null);
+                // Une adresse déjà liée à une autre identité Keycloak ne doit pas suffire à s'authentifier.
+                if (user != null && user.getKeycloakId() != null && !user.getKeycloakId().equals(subject)) {
+                    return List.of();
+                }
             }
+            String role = user == null ? "DONNEUR" : user.getRole();
+            List<GrantedAuthority> authorities = List.of(new SimpleGrantedAuthority("ROLE_" + role));
             return authorities;
         });
         return converter;
